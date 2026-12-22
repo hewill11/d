@@ -1,19 +1,71 @@
 #!/bin/bash
-set -Eeuo pipefail
-exec 3>&2 </dev/null >/dev/null 2>&1
-trap 'printf "%s, строка %s, код %s\n" "$0" "$LINENO" "$?" >&3' ERR
+set -euo pipefail
 
-cd /root/Additional
-test -s docker/site_latest.tar
-test -s docker/mariadb_latest.tar
-test -s compose.yaml
-export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a APT_LISTCHANGES_FRONTEND=none
-apt-get update -qq
-apt-get -y -o Dpkg::Options::=--force-confold install docker.io docker-compose
-systemctl enable --now docker
-docker image load -i docker/site_latest.tar
-docker image load -i docker/mariadb_latest.tar
-mkdir -p /root/testapp
-install -m 0600 compose.yaml /root/testapp/compose.yaml
-cd /root/testapp
-docker compose up -d --pull never --no-build
+# Назначение: Развёртывание стека testapp + db (MariaDB) в Docker на BR-SRV
+# Билет / задание: Задание 6 — веб-приложение в docker на BR-SRV
+# ОС: Debian 13
+# Основано на: методичка + скрин docker-compose.yaml
+
+if [ "$EUID" -ne 0 ]; then
+  echo "Запусти от root"
+  exit 1
+fi
+
+export DEBIAN_FRONTEND=noninteractive
+
+# Единый пароль БД (как на скрине — Passw0rd; для P@ssw0rd поменять только здесь)
+DB_PASS="Passw0rd"
+
+IMG_DIR="/root/Additional/docker"
+APP_DIR="/root/testapp"
+
+apt install -y docker.io docker-compose
+
+# Загрузка образов из tar (папка Additional уже должна быть в /root)
+[ -f "${IMG_DIR}/site_latest.tar" ]    || { echo "Нет ${IMG_DIR}/site_latest.tar"; exit 1; }
+[ -f "${IMG_DIR}/mariadb_latest.tar" ] || { echo "Нет ${IMG_DIR}/mariadb_latest.tar"; exit 1; }
+docker image load -i "${IMG_DIR}/site_latest.tar"
+docker image load -i "${IMG_DIR}/mariadb_latest.tar"
+
+mkdir -p "${APP_DIR}"
+
+cat > "${APP_DIR}/docker-compose.yaml" <<EOF
+version: '3.8'
+
+services:
+  testapp:
+    image: site:latest
+    container_name: testapp
+    restart: always
+    depends_on:
+      - db
+    ports:
+      - "8080:8000"
+    environment:
+      DB_TYPE: maria
+      DB_HOST: db
+      DB_NAME: testdb
+      DB_PORT: "3306"
+      DB_USER: test
+      DB_PASS: ${DB_PASS}
+
+  db:
+    image: mariadb:10.11
+    container_name: db
+    restart: always
+    environment:
+      MARIADB_DATABASE: testdb
+      MARIADB_USER: test
+      MARIADB_PASSWORD: ${DB_PASS}
+      MARIADB_ROOT_PASSWORD: ${DB_PASS}
+    volumes:
+      - db_data:/var/lib/mysql
+
+volumes:
+  db_data:
+EOF
+
+cd "${APP_DIR}"
+docker-compose -f docker-compose.yaml up -d
+
+echo "OK"
