@@ -1,0 +1,653 @@
+МОДУЛЬ 1
+
+1. самый первый скрипт после сборки стенда на ISP
+
+wget https://raw.githubusercontent.com/hewill11/s/main/isp1.sh -O isp1.sh
+bash isp1.sh
+
+команды для проверки
+ip -br a
+sysctl net.ipv4.ip_forward
+nft list ruleset
+на ens4 — 172.16.1.1/28, на ens5 — 172.16.2.1/28. forwarding = 1.
+
+2. HQ-RTR
+временно цепляем облако к e0 HQ-RTR для скачивания. ждём адрес по DHCP
+wget https://raw.githubusercontent.com/hewill11/s/main/hqrtr1.sh -O hqrtr1.sh
+
+возвращаем Net на e0 ISP и соединяем e1 ISP с e0 HQ-RTR.
+на ISP
+systemctl restart networking
+
+теперь на HQ-RTR
+bash hqrtr1.sh
+
+проверка
+ip -br a
+ping -c 3 172.16.1.1
+ping -c 3 8.8.8.8
+
+дальше облако оставляем на ISP.
+на следующих пяти ВМ перед скачиванием даём временную статику. если она уже стоит, сразу wget.
+если 8.8.8.8 пингуется, а GitHub не открывается, до настройки внутреннего DNS на этой ВМ
+echo 'nameserver 8.8.8.8' > /etc/resolv.conf
+
+3. HQ-SRV
+nano /etc/network/interfaces
+auto ens3
+iface ens3 inet static
+address 192.168.100.2/27
+gateway 192.168.100.1
+wget https://raw.githubusercontent.com/hewill11/s/main/hqsrv1.sh -O hqsrv1.sh
+bash hqsrv1.sh
+
+проверка
+ip -br a
+ping -c 3 192.168.100.1
+ping -c 3 8.8.8.8
+
+4. HQ-CLI
+nano /etc/network/interfaces
+auto ens3
+iface ens3 inet static
+address 192.168.200.2/28
+gateway 192.168.200.1
+wget https://raw.githubusercontent.com/hewill11/s/main/hqcli1.sh -O hqcli1.sh
+bash hqcli1.sh
+
+проверка
+ip -br a
+ping -c 3 192.168.200.1
+ping -c 3 8.8.8.8
+
+5. BR-RTR
+nano /etc/network/interfaces
+auto ens3
+iface ens3 inet static
+address 172.16.2.2/28
+gateway 172.16.2.1
+wget https://raw.githubusercontent.com/hewill11/s/main/brrtr1.sh -O brrtr1.sh
+bash brrtr1.sh
+
+проверка
+ip -br a
+ping -c 3 172.16.2.1
+ping -c 3 8.8.8.8
+
+6. BR-FW
+nano /etc/network/interfaces
+auto ens3
+iface ens3 inet static
+address 172.16.10.2/30
+gateway 172.16.10.1
+wget https://raw.githubusercontent.com/hewill11/s/main/brfw1.sh -O brfw1.sh
+bash brfw1.sh
+
+проверка
+ip -br a
+ping -c 3 172.16.10.1
+ping -c 3 8.8.8.8
+
+7. BR-SRV
+nano /etc/network/interfaces
+auto ens3
+iface ens3 inet static
+address 172.16.20.2/28
+gateway 172.16.20.1
+wget https://raw.githubusercontent.com/hewill11/s/main/brsrv1.sh -O brsrv1.sh
+bash brsrv1.sh
+
+проверка
+ip -br a
+ping -c 3 172.16.20.1
+ping -c 3 8.8.8.8
+
+8. юзеры
+на HQ-RTR и BR-RTR
+wget https://raw.githubusercontent.com/hewill11/s/main/netuser.sh -O netuser.sh
+bash netuser.sh
+
+проверка
+id net_admin
+su - net_admin -c 'sudo -n id'
+
+на HQ-SRV и BR-SRV
+wget https://raw.githubusercontent.com/hewill11/s/main/user.sh -O user.sh
+bash user.sh
+
+проверка
+id sshuser
+su - sshuser -c 'sudo -n id'
+UID у sshuser — 2027. sudo на всех четырёх должен выдать uid=0 без пароля.
+
+9. вланы на HQ-RTR после юзеров
+wget https://raw.githubusercontent.com/hewill11/s/main/hqvlan1.sh -O hqvlan1.sh
+bash hqvlan1.sh
+
+проверка
+ovs-vsctl show  
+ip -br a
+ping -c 3 192.168.100.2
+ping -c 3 192.168.200.2
+адреса должны перейти на vlan100, vlan200, vlan999. если задвоились, перезагружаем HQ-RTR.
+
+с HQ-SRV проверяем управление по VLAN 999
+ssh net_admin@192.168.99.1
+hostname
+exit
+
+10. ssh и баннер на HQ-SRV и BR-SRV
+wget https://raw.githubusercontent.com/hewill11/s/main/sshs.sh -O sshs.sh
+bash sshs.sh
+
+проверка с HQ-CLI
+ssh sshuser@192.168.100.2 -p 2027
+hostname
+exit
+ssh -o NumberOfPasswordPrompts=1 root@192.168.100.2 -p 2027
+у sshuser появится баннер Authorized access only, у root должен быть отказ.
+
+11. GRE
+на HQ-RTR
+wget https://raw.githubusercontent.com/hewill11/s/main/grehq.sh -O grehq.sh
+bash grehq.sh
+
+на BR-RTR
+wget https://raw.githubusercontent.com/hewill11/s/main/grebr.sh -O grebr.sh
+bash grebr.sh
+
+проверка после обоих скриптов
+на HQ-RTR
+ping -c 3 10.10.10.2
+на BR-RTR
+ping -c 3 10.10.10.1
+на обоих
+ip -d link show tun1
+TTL должен быть 64.
+
+12. OSPF
+на HQ-RTR
+wget https://raw.githubusercontent.com/hewill11/s/main/ospfhq.sh -O ospfhq.sh
+bash ospfhq.sh
+
+на BR-RTR
+wget https://raw.githubusercontent.com/hewill11/s/main/ospfbr.sh -O ospfbr.sh
+bash ospfbr.sh
+
+на BR-FW
+wget https://raw.githubusercontent.com/hewill11/s/main/ospffw.sh -O ospffw.sh
+bash ospffw.sh
+
+На каждом устройстве прописать zebra=yes в кфг /etc/frr/daemons
+
+после применения всех трёх скриптов на каждом из этих трёх устройств
+reboot
+
+systemctl restart NetworkManager
+sleep 3
+systemctl restart frr
+
+проверка на каждом, когда все загрузятся
+vtysh -c 'show ip ospf neighbor'
+vtysh -c 'show ip route ospf'
+
+с HQ-SRV и HQ-CLI
+ping -c 3 172.16.20.2
+с BR-SRV
+ping -c 3 192.168.100.2
+ping -c 3 192.168.200.2
+
+13. DHCP на HQ-RTR для HQ-CLI
+wget https://raw.githubusercontent.com/hewill11/s/main/dhcprtr.sh -O dhcprtr.sh
+bash dhcprtr.sh
+
+проверка
+systemctl is-active isc-dhcp-server
+grep INTERFACESv4 /etc/default/isc-dhcp-server
+должно быть active и vlan200.
+
+14. теперь на HQ-CLI
+wget https://raw.githubusercontent.com/hewill11/s/main/dhcpcli.sh -O dhcpcli.sh
+bash dhcpcli.sh
+(ибо же просто поменять static=dhcp)
+
+проверка
+ip -br a
+ip route
+ping 8.8.8.8
+cat /etc/resolv.conf
+ждём 192.168.200.5/28 вместо .2, шлюз 192.168.200.1, DNS 192.168.100.2.
+пока DNS не подняли, имена на клиенте могут не открываться.
+
+15. DNS сначала на HQ-SRV
+wget https://raw.githubusercontent.com/hewill11/s/main/dns.sh -O dns.sh
+bash dns.sh
+
+проверка
+systemctl is-active dnsmasq
+cat /etc/resolv.conf
+здесь nameserver 127.0.0.1.
+
+теперь на HQ-RTR, HQ-CLI, BR-RTR, BR-FW и BR-SRV
+wget https://raw.githubusercontent.com/hewill11/s/main/resolv.sh -O resolv.sh
+bash resolv.sh
+
+проверка
+cat /etc/resolv.conf
+ping -c 3 hq-srv.au-team.irpo
+ping -c 3 br-srv.au-team.irpo
+getent hosts raw.githubusercontent.com
+на этих пяти nameserver 192.168.100.2. ISP не трогаем.
+
+16. часовой пояс на всех семи ВМ, включая ISP
+wget https://raw.githubusercontent.com/hewill11/s/main/tz.sh -O tz.sh
+bash tz.sh
+
+проверка
+timedatectl
+должно быть Asia/Krasnoyarsk, +07.
+
+
+МОДУЛЬ 2
+
+1. домен на BR-SRV
+brsrv1.sh 
+hqrtr2.sh
+hqcli3.sh
+"https://raw.githubusercontent.com/hewill11/skm2/main/—-.sh -O —-.sh"
+Если во время установки ошибко - меняем в /etc/resolv.conf неймсервер на 8.8.8.8; скачиваем и обратно
+
+3. синхронизация времени
+сначала на ISP
+wget https://raw.githubusercontent.com/hewill11/s/main/chrony.sh -O chrony.sh
+bash chrony.sh
+
+на HQ-SRV и HQ-CLI
+wget https://raw.githubusercontent.com/hewill11/s/main/timehq.sh -O timehq.sh
+bash timehq.sh
+
+на BR-RTR и BR-SRV
+wget https://raw.githubusercontent.com/hewill11/s/main/timebr.sh -O timebr.sh
+bash timebr.sh
+
+проверка через пару минут
+chronyc sources
+chronyc tracking
+у HQ источник 172.16.1.1, у BR — 172.16.2.1. смотрим на звёздочку.
+
+4. готовим устройства под Ansible
+на HQ-CLI и BR-FW
+wget https://raw.githubusercontent.com/hewill11/s/main/ansssh.sh -O ansssh.sh
+bash 
+
+на BR-RTR
+wget https://raw.githubusercontent.com/hewill11/s/main/ansrtr.sh -O ansrtr.sh
+bash ansrtr.sh
+
+проверка на этих трёх
+ss -ltn | grep ':22 '
+
+5. Ansible на BR-SRV
+wget https://raw.githubusercontent.com/hewill11/s/main/ansible.sh -O ansible.sh
+bash ansible.sh
+
+проверка
+cd /etc/ansible
+ansible all -m ping
+cd /root
+должно быть 5 ответов pong.
+
+6. Docker на BR-SRV и сайт на HQ-SRV
+для этих двух шагов нужны файлы задания. если /root/Additional уже есть, пропускаем распаковку.
+если доступен адрес из гайда, на обоих серверах
+cd /root
+wget http://192.168.227.92:8081/Additional.iso -O Additional.iso
+если адрес другой, берём выданные на площадке материалы.
+на обоих серверах открываем Additional.iso через Xarchiver, извлекаем в /root во вложенный каталог Additional.
+
+на BR-SRV
+ls /root/Additional/docker/ /root/Additional/compose.yaml
+должны быть site_latest.tar, mariadb_latest.tar и compose.yaml
+wget https://raw.githubusercontent.com/hewill11/s/main/docker.sh -O docker.sh
+bash docker.sh
+
+проверка
+docker images
+docker ps
+должны работать db и testapp. открываем с HQ-CLI
+http://172.16.20.2:8080/
+
+7. Apache, MariaDB и PHP на HQ-SRV
+
+wget https://raw.githubusercontent.com/hewill11/s/main/web.sh -O web.sh
+bash web.sh
+
+на HQ-RTR
+wget https://raw.githubusercontent.com/hewill11/s/main/web.sh -O webrtr.sh
+bash webrtr.sh
+
+на HQ-CLI
+wget https://raw.githubusercontent.com/hewill11/s/main/web.sh -O webcli.sh
+bash webcli.sh
+
+проверка
+apache2ctl configtest
+mysql -u web -p webdb -e 'SHOW TABLES;'
+пароль — P@ssw0rd. с HQ-CLI открываем сайт, смотрим логотип и таблицу сотрудников
+http://192.168.100.2/
+
+8. проброс портов
+на HQ-RTR
+wget https://raw.githubusercontent.com/hewill11/s/main/dnathq.sh -O dnathq.sh
+bash dnathq.sh
+
+на BR-RTR
+wget https://raw.githubusercontent.com/hewill11/s/main/dnatbr.sh -O dnatbr.sh
+bash dnatbr.sh
+
+на обоих проверяем
+nft list table ip nat
+
+с ISP проверяем SSH
+ssh sshuser@172.16.1.2 -p 2027
+hostname
+exit
+ssh sshuser@172.16.2.2 -p 2027
+hostname
+exit
+сначала попадаем на HQ-SRV, потом на BR-SRV.
+
+в браузере на ISP
+http://172.16.1.2:8080/ — сайт HQ-SRV
+http://172.16.2.2:8080/ — сайт BR-SRV
+
+9. Яндекс Браузер на HQ-CLI
+скачиваем официальный deb-пакет для Linux, кладём в /root под именем Yandex.deb
+wget https://raw.githubusercontent.com/hewill11/s/main/yandex.sh -O yandex.sh
+bash yandex.sh
+
+проверка
+yandex-browser-stable --version
+запуск из графической сессии root по с. 54 только на изолированной учебной ВМ
+yandex-browser-stable --no-sandbox
+в этом режиме изоляция браузера отключена. делаем скрин для отчёта.
+
+если скрипт вернул ошибку, например isp1.sh, строка 37, код 1
+смотрим указанную строку в файле
+nl -ba isp1.sh | sed -n '37p'
+если отвалились адреса после переключения облака, на нужной ВМ
+systemctl restart NetworkManager
+systemctl restart networking
+ip -br a
+
+МОДУЛЬ V2 Д2
+
+Модуль 1 уже выполнен. На с. 38–54 после задания 1 сразу идёт 4.
+
+1. SAMBA AD DC • BR-SRV • с. 38–41
+
+До запуска проверь связь и DNS модуля 1.
+BR-RTR → ip route get 172.16.20.2
+Ожидается via 172.16.10.2 через BR-FW. У BR-SRV шлюз 172.16.20.1.
+HQ-SRV → grep -Fx 'server=/au-team.irpo/172.16.20.2' /etc/dnsmasq.conf
+HQ-SRV → systemctl is-active dnsmasq
+Ждём строку пересылки и active. На самом HQ-SRV DNS 127.0.0.1.
+BR-SRV → hostname && ip -br a && cat /etc/resolv.conf
+Нужны br-srv.au-team.irpo, 172.16.20.2/28 и первый nameserver 192.168.100.2.
+DHCP, DNS и /etc/hosts оставь как в модуле 1 (с. 2, 33, 36).
+
+На BR-SRV
+wget https://raw.githubusercontent.com/hewill11/d/main/brsrv1.sh -O brsrv1.sh
+bash brsrv1.sh
+
+Проверка и скрин на BR-SRV
+systemctl is-active samba-ad-dc
+samba-tool domain level show
+samba-tool domain passwordsettings show
+samba-tool group listmembers hq
+dig @192.168.100.2 +short _ldap._tcp.au-team.irpo SRV
+dig @192.168.100.2 +short _kerberos._tcp.au-team.irpo SRV
+Ждём active, пять участников hquser1–hquser5 и SRV для br-srv.au-team.irpo на портах 389 и 88.
+Пароль от 8 символов, блокировка после 5 ошибок, сброс счётчика через 30 минут.
+На с. 40 duration=0 означает, что заблокированную учётную запись разблокирует администратор.
+На с. 39–40 показаны перенос smb.conf и запуск отдельных служб. Здесь штатный
+конфиг удаляется только при первом создании. Процессами DC управляет samba-ad-dc.
+При ошибке базы не удаляй sam.ldb. Проверь samba-tool dbcheck --cross-ncs.
+
+1. ВВОД В ДОМЕН • HQ-CLI • с. 41–43
+
+Сначала дождись успешной проверки BR-SRV. На HQ-CLI
+ip -br a
+cat /etc/resolv.conf
+Нужны 192.168.200.5 и nameserver 192.168.100.2. Сверка DHCP ниже в задании 5.
+Если для apt временно ставил 8.8.8.8 по с. 41, верни 192.168.100.2 до запуска.
+
+wget https://raw.githubusercontent.com/hewill11/d/main/hqcli3.sh -O hqcli3.sh
+bash hqcli3.sh
+
+Проверка на HQ-CLI под root
+adcli testjoin -D au-team.irpo
+realm list
+su - hquser1@au-team.irpo
+
+Теперь на HQ-CLI под hquser1
+pwd
+sudo id
+sudo cat /etc/hostname
+sudo grep '^root:' /etc/passwd
+sudo whoami
+exit
+
+При запросе sudo введи P@ssw0rd. Скрин — успешный testjoin, домен au-team.irpo,
+домашний каталог /home/hquser1@au-team.irpo, uid=0, имя хоста, строка root
+и отказ именно в праве запуска whoami. Вход разрешён всем по с. 43.
+Если домен не найден, проверь SRV выше и на обоих RTR и BR-FW команду
+vtysh -c 'show ip ospf neighbor'
+На с. 31 в тексте «1 Full», на снимке BR-RTR два соседа Full — HQ-RTR и BR-FW.
+
+4. CHRONY • ISP • с. 43–44
+
+Сначала ISP. Нужен доступ к ntp1.vniiftri.ru.
+wget https://raw.githubusercontent.com/hewill11/d/main/ispntp.sh -O ispntp.sh
+bash ispntp.sh
+
+Проверка и скрин на ISP
+chronyc sources
+chronyc tracking
+Ждём ^* у источника и Stratum 5 в tracking.
+На с. 43 требуется уровень ISP 5. На с. 44 показана строка
+server ntp1.vniiftri.ru iburst prefer minstratum 5
+На том же снимке клиент видит ISP на уровне 6. Сервер прибавляет единицу
+к уровню источника. Поэтому в скрипте minstratum 4 и local stratum 5.
+
+4. CHRONY • HQ-SRV • с. 43–44
+
+Когда ISP готов, на HQ-SRV выполни
+wget https://raw.githubusercontent.com/hewill11/d/main/hqsntp.sh -O hqsntp.sh
+bash hqsntp.sh
+Проверка и скрин на HQ-SRV
+chronyc sources
+chronyc -n sources
+Ждём ^* у 172.16.1.1.
+
+4. CHRONY • HQ-CLI • с. 43–44
+
+Когда ISP готов, на HQ-CLI выполни
+wget https://raw.githubusercontent.com/hewill11/d/main/hqcntp.sh -O hqcntp.sh
+bash hqcntp.sh
+Проверка и скрин на HQ-CLI
+chronyc sources
+chronyc -n sources
+Ждём ^* у 172.16.1.1.
+
+4. CHRONY • BR-RTR • с. 43–45
+
+Когда ISP готов, на BR-RTR выполни
+wget https://raw.githubusercontent.com/hewill11/d/main/brrntp.sh -O brrntp.sh
+bash brrntp.sh
+Проверка и скрин на BR-RTR
+chronyc sources
+chronyc -n sources
+Ждём ^* у 172.16.2.1.
+
+4. CHRONY • BR-SRV • с. 43–45
+
+Когда ISP готов, на BR-SRV выполни
+wget https://raw.githubusercontent.com/hewill11/d/main/brsntp.sh -O brsntp.sh
+bash brsntp.sh
+Проверка и скрин на BR-SRV
+chronyc sources
+chronyc -n sources
+Ждём ^* у 172.16.2.1.
+
+5. ЦЕЛИ ANSIBLE • HQ-RTR И HQ-SRV • с. 23–24, 45–46
+
+Chrony готов. SSH здесь уже настроен, проверь его без переустановки.
+HQ-RTR → id net_admin && ss -lntp 'sport = :22'
+HQ-SRV → id sshuser && ss -lntp 'sport = :2027'
+Нужны существующие пользователи и LISTEN у sshd. На HQ-SRV UID 2027.
+На обоих SRV сохраняются AllowUsers sshuser, MaxAuthTries 2 и баннер.
+
+5. SSH • HQ-CLI • с. 45–46
+
+Проверь на HQ-CLI командой ip -br a, что адрес 192.168.200.5.
+Если отличается, сверь резерв модуля 1 (с. 33–35) перед проверкой Ansible.
+HQ-RTR → grep -A3 'host hq-cli' /etc/dhcp/dhcpd.conf
+HQ-CLI → grep dhcp-client-identifier /etc/dhcp/dhclient.conf
+Ждём fixed-address 192.168.200.5 и идентификатор "hq-cli" с обеих сторон.
+
+На HQ-CLI
+wget https://raw.githubusercontent.com/hewill11/d/main/hq3.sh -O hq3.sh
+bash hq3.sh
+Проверка на HQ-CLI
+id sshuser && systemctl is-active ssh
+Ждём группу sudo и active, порт 22.
+
+5. SSH • BR-FW • с. 45–46
+
+На BR-FW проверь ip -br a. Для Ansible нужен 172.16.10.2 со стороны BR-RTR.
+wget https://raw.githubusercontent.com/hewill11/d/main/brfw.sh -O brfw.sh
+bash brfw.sh
+Проверка на BR-FW
+id sshuser && systemctl is-active ssh
+Ждём группу sudo и active, порт 22.
+
+5. SSH • BR-RTR • с. 45–46
+
+На BR-RTR уже есть net_admin из модуля 1. Адрес к BR-FW — 172.16.10.1/30
+(в таблице с. 7 ячейка пустая, см. ens4 на с. 14 и инвентарь на с. 46).
+wget https://raw.githubusercontent.com/hewill11/d/main/br5.sh -O br5.sh
+bash br5.sh
+Проверка на BR-RTR
+id net_admin && systemctl is-active ssh
+Ждём net_admin и active, порт 22.
+
+5. ANSIBLE • BR-SRV • с. 45–47
+
+Сначала подготовь все цели. На с. 45 перечислены четыре, но там же готовят
+BR-FW и на с. 46 от него есть pong. Берём пять узлов по инвентарю.
+На BR-SRV
+wget https://raw.githubusercontent.com/hewill11/d/main/br1.sh -O br1.sh
+bash br1.sh
+
+Проверка и скрин на BR-SRV
+cd /etc/ansible
+ansible all -m ping
+cd /root
+Ждём 5 ответов SUCCESS с pong без ошибок и предупреждений.
+При сбое проверь IP, FRR и SSH на указанном узле. На HQ-SRV порт 2027,
+на четырёх остальных 22. Пароли в /etc/ansible/hosts не скринь.
+Если на HQ-CLI или BR-FW у sshuser уже был пароль, скрипт его сохраняет.
+При отказе входа сверь его с инвентарём. На нужной ВМ пароль задаёт passwd sshuser.
+
+6. DOCKER • BR-SRV • с. 47–49
+
+Сначала получи выданный Additional.iso на BR-SRV. Если доступен сервер
+из примера на с. 47, в /root выполни
+wget http://192.168.227.92:8081/Additional.iso
+Это локальный адрес из PDF. Если сервер другой, возьми образ у организатора.
+Xarchiver → открыть Additional.iso → Извлечь в /root → во вложенный каталог,
+все файлы с полным путём. Должна получиться папка /root/Additional.
+Проверь на BR-SRV
+ls -l /root/Additional/compose.yaml /root/Additional/docker/{site_latest,mariadb_latest}.tar
+Нужны все три файла. Если отсутствует /root/Additional/compose.yaml,
+возьми его из материалов задания. Скрипт копирует его в /root/testapp.
+
+wget https://raw.githubusercontent.com/hewill11/d/main/brdocker.sh -O brdocker.sh
+bash brdocker.sh
+
+Проверка и скрин на BR-SRV
+docker images
+docker ps
+На с. 48 архив mariadb_latest.tar загружает mariadb:10.11. Тег берётся из
+архива. На с. 49 запущены db и testapp, у testapp проброс 8080 → 8000.
+Проверка и скрин в браузере HQ-CLI
+http://172.16.20.2:8080/
+Ждём «Очень нужный и важный сайт», кнопку «Добавить запись» и таблицу.
+
+7. САЙТ СОТРУДНИКОВ • HQ-SRV • с. 49–52
+
+На HQ-SRV получи тот же Additional.iso. Команда с. 50 для сервера из PDF
+wget http://192.168.227.92:8081/Additional.iso
+Распакуй через Xarchiver в /root так же, как в задании 6. Проверь на HQ-SRV
+ls -l /root/Additional/web/{dump.sql,index.php,logo.png}
+Нужны все три файла. Запускай только на HQ-SRV.
+wget https://raw.githubusercontent.com/hewill11/d/main/hqweb.sh -O hqweb.sh
+bash hqweb.sh
+
+Проверка и скрин на HQ-SRV
+systemctl is-active apache2 mariadb
+mysql -u web -p webdb -e 'SHOW TABLES'
+Введи P@ssw0rd. Ждём два active и таблицы. Повторный запуск сохраняет данные.
+В отчёт запиши Apache :80, PHP 8.4, MariaDB, localhost, webdb, web,
+корень /var/www/html, файлы index.php и logo.png, импорт dump.sql.
+Проверка и скрин в браузере HQ-CLI
+http://192.168.100.2/
+Ждём логотип, «База данных сотрудников» и таблицу с ФИО и отделом. На с. 52 есть строка DemoTest.
+
+8. ПРОБРОС ПОРТОВ • HQ-RTR • с. 52
+
+Проверь сайт с HQ-CLI. На HQ-RTR внешний интерфейс ens3, Apache остаётся на 80.
+wget https://raw.githubusercontent.com/hewill11/d/main/hqnat.sh -O hqnat.sh
+bash hqnat.sh
+Проверка и скрин на HQ-RTR
+nft list table ip nat
+TCP 8080 → 192.168.100.2:80, TCP 2027 → 192.168.100.2:2027.
+
+8. ПРОБРОС ПОРТОВ • BR-RTR • с. 53
+
+До запуска на BR-RTR проверь ip route get 172.16.20.2. Нужен путь через 172.16.10.2.
+wget https://raw.githubusercontent.com/hewill11/d/main/brnat.sh -O brnat.sh
+bash brnat.sh
+Проверка и скрин на BR-RTR
+nft list table ip nat
+TCP 8080 → 172.16.20.2:8080, TCP 2027 → 172.16.20.2:2027.
+На обоих RTR остаются postrouting, исключения gre, ipip, ospf и masquerade.
+Скрипты применяют новые правила через nft без полного перезапуска со с. 52–53.
+
+8. ВНЕШНЯЯ ПРОВЕРКА • ISP • с. 53–54
+
+После обоих RTR на ISP подключайся по очереди. Сверь ключ при первом входе.
+Пароль sshuser — P@ssw0rd. Сделай скрин каждой сессии с баннером и именем сервера.
+ssh -p 2027 sshuser@172.16.1.2
+hostname
+exit
+Ждём hq-srv.au-team.irpo. Снова на ISP
+ssh -p 2027 sshuser@172.16.2.2
+hostname
+exit
+Ждём br-srv.au-team.irpo. В обоих случаях баннер «Authorized access only».
+Скрины двух сайтов с адресной строкой в браузере ISP
+http://172.16.1.2:8080/ — база сотрудников HQ-SRV
+http://172.16.2.2:8080/ — testapp BR-SRV
+
+9. ЯНДЕКС БРАУЗЕР • HQ-CLI • с. 54
+
+Скачай пакет Яндекс Браузера, перемести в /root под именем Yandex.deb.
+В графическом сеансе HQ-CLI из /root
+apt install -y ./Yandex.deb
+yandex-browser-stable --no-sandbox
+Скрин для отчёта — открытое окно Яндекс Браузера с начальной настройкой.
+Флаг --no-sandbox со с. 54 отключает защиту браузера. Только для проверки на стенде.
+
+https://www.tri.su/gNl9G - iso 
